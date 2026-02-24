@@ -10,52 +10,13 @@ import CoreFoundation
 public class TwitterText {
     static let maxURLLength = 4096
     static let maxTCOSlugLength = 40
-    static let maxTweetLengthLegacy = 140
     static let transformedURLLength = 23
-    static let permillageScaleFactor = 1000
 
     /// The backend adds http:// for normal links and https to *.twitter.com URLs
     /// (it also rewrites http to https for URLs matching *.twitter.com).
     /// We always add https://. By making the assumption that kURLProtocolLength
     /// is https, the trade off is we'll disallow a http URL that is 4096 characters.
     static let urlProtocolLength = 8
-
-    public static func entities(in text: String) -> [Entity] {
-        if text.isEmpty {
-            return []
-        }
-
-        var results: [Entity] = []
-        let urls = self.urls(in: text)
-        results.append(contentsOf: urls)
-
-        let hashtags = self.hashtags(in: text, with: urls)
-        results.append(contentsOf: hashtags)
-
-        let symbols = self.symbols(in: text, with: urls)
-        results.append(contentsOf: symbols)
-
-        var addingItems: [Entity] = []
-
-        let mentionsAndLists = mentionsOrLists(in: text)
-        for entity in mentionsAndLists {
-            let entityRange = entity.range
-            var found = false
-            for existingEntity in results {
-                if NSIntersectionRange(existingEntity.range, entityRange).length > 0 {
-                    found = true
-                    break
-                }
-            }
-            if !found {
-                addingItems.append(entity)
-            }
-        }
-
-        results.append(contentsOf: addingItems)
-
-        return results
-    }
 
     public static func urls(in text: String) -> [Entity] {
         if text.isEmpty {
@@ -221,145 +182,6 @@ public class TwitterText {
         return results
     }
 
-    public static func symbols(in text: String, checkingURLOverlap: Bool) -> [Entity] {
-        if text.isEmpty {
-            return []
-        }
-
-        var urls: [Entity] = []
-        if checkingURLOverlap {
-            urls = self.urls(in: text)
-        }
-
-        return symbols(in: text, with: urls)
-    }
-
-    static func symbols(in text: String, with urlEntities: [Entity]) -> [Entity] {
-        if text.isEmpty {
-            return []
-        }
-
-        var results: [Entity] = []
-        let len = text.utf16.count
-        var position = 0
-
-        while true {
-            let matchResult = self.validSymbolRegexp?.firstMatch(in: text, options: [.withoutAnchoringBounds], range: NSMakeRange(position, len - position))
-
-            guard let result = matchResult, result.numberOfRanges >= 2 else {
-                break
-            }
-
-            let symbolRange = result.range(at: 1)
-            var matchOk = true
-
-            for urlEntity in urlEntities {
-                if NSIntersectionRange(urlEntity.range, symbolRange).length > 0 {
-                    matchOk = false
-                    break
-                }
-            }
-
-            if matchOk {
-                let entity = Entity(withType: .symbol, range: symbolRange)
-                results.append(entity)
-            }
-
-            position = NSMaxRange(result.range)
-        }
-
-        return results
-    }
-
-    public static func mentionedScreenNames(in text: String) -> [Entity] {
-        if text.isEmpty {
-            return []
-        }
-
-        let mentionsOrLists = self.mentionsOrLists(in: text)
-        var results: [Entity] = []
-
-        for entity in mentionsOrLists {
-            if entity.type == .screenName {
-                results.append(entity)
-            }
-        }
-
-        return results
-    }
-
-    public static func mentionsOrLists(in text: String) -> [Entity] {
-        if text.isEmpty {
-            return []
-        }
-
-        var results: [Entity] = []
-        let len = text.utf16.count
-        var position = 0
-
-        while true {
-            let matchResult = self.validMentionOrListRegexp?.firstMatch(in: text, options: [.withoutAnchoringBounds], range: NSMakeRange(position, len - position))
-
-            guard let result = matchResult, result.numberOfRanges >= 5 else {
-                break
-            }
-
-            let allRange = result.range
-            var end = NSMaxRange(allRange)
-
-            if let endMentionRange = self.endMentionRegexp?.rangeOfFirstMatch(in: text, options: [], range: NSMakeRange(end, len - end)),
-                endMentionRange.location == NSNotFound {
-                let atSignRange = result.range(at: 2)
-                let screenNameRange = result.range(at: 3)
-                let listNameRange = result.range(at: 4)
-
-                if listNameRange.location == NSNotFound {
-                    let entity = Entity(withType: .screenName, range: NSMakeRange(atSignRange.location, NSMaxRange(screenNameRange) - atSignRange.location))
-                    results.append(entity)
-                } else {
-                    let entity = Entity(withType: .listname, range: NSMakeRange(atSignRange.location, NSMaxRange(listNameRange) - atSignRange.location))
-                    results.append(entity)
-                }
-            } else {
-                end += 1
-            }
-
-            position = end
-        }
-
-        return results
-    }
-
-    public static func repliedScreenName(in text: String) -> Entity? {
-        if text.isEmpty {
-            return nil
-        }
-
-        let len = text.utf16.count
-        let matchResult = self.validReplyRegexp?.firstMatch(in: text, options: [.withoutAnchoringBounds, .anchored], range: NSMakeRange(0, len))
-
-        guard let result =  matchResult, result.numberOfRanges >= 2 else {
-            return nil
-        }
-
-        let replyRange = result.range(at: 1)
-        let replyEnd = NSMaxRange(replyRange)
-        if let endMentionRange = self.endMentionRegexp?.rangeOfFirstMatch(in: text, options: [], range: NSMakeRange(replyEnd, len - replyEnd)),
-            endMentionRange.location != NSNotFound {
-            return nil
-        }
-
-        return Entity(withType: .screenName, range: replyRange)
-    }
-
-    public static func validHashtagBoundaryCharacterSet() -> CharacterSet {
-        var set: CharacterSet = .letters
-        set.formUnion(.decimalDigits)
-        set.formUnion(CharacterSet(charactersIn: Regexp.TWHashtagSpecialChars + "&"))
-
-        return set.inverted
-    }
-
     public static func tweetLength(text: String) -> Int {
         return self.tweetLength(text: text, transformedURLLength: transformedURLLength)
     }
@@ -412,39 +234,15 @@ public class TwitterText {
         return charCount
     }
 
-    public static func remainingCharacterCount(text: String) -> Int {
-        return self.remainingCharacterCount(text: text, transformedURLLength: transformedURLLength)
-    }
-
-    public static func remainingCharacterCount(text: String, transformedURLLength: Int) -> Int {
-        return maxTweetLengthLegacy - self.tweetLength(text: text, transformedURLLength: transformedURLLength)
-    }
-
     // MARK: - Private Methods
 
-    internal static let invalidCharacterRegexp = try? NSRegularExpression(pattern: Regexp.TWUInvalidCharactersPattern, options: .caseInsensitive)
-
-    private static let validGTLDRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidGTLD, options: .caseInsensitive)
-
     private static let validURLRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidURLPatternString, options: .caseInsensitive)
-
-    private static let validDomainRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidDomain, options: .caseInsensitive)
 
     private static let validTCOURLRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidTCOURL, options: .caseInsensitive)
 
     private static let validHashtagRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidHashtag, options: .caseInsensitive)
 
     private static let endHashtagRegexp = try? NSRegularExpression(pattern: Regexp.TWUEndHashTagMatch, options: .caseInsensitive)
-
-    private static let validSymbolRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidSymbol, options: .caseInsensitive)
-
-    private static let validMentionOrListRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidMentionOrList, options: .caseInsensitive)
-
-    private static let validReplyRegexp = try? NSRegularExpression(pattern: Regexp.TWUValidReply, options: .caseInsensitive)
-
-    private static let endMentionRegexp = try? NSRegularExpression(pattern: Regexp.TWUEndMentionMatch, options: .caseInsensitive)
-
-    private static let validDomainSucceedingCharRegexp = try? NSRegularExpression(pattern: Regexp.TWUEndMentionMatch, options: .caseInsensitive)
 
     private static let invalidURLWithoutProtocolPrecedingCharSet: CharacterSet = {
         CharacterSet.init(charactersIn: "-_./")
