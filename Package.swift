@@ -21,12 +21,7 @@ let package = Package(
         .target(
             name: "TwitterText",
             dependencies: ["UnicodeURL"],
-            path: "Sources/TwitterText",
-            resources: [
-                    .copy("config/v1.json"),
-                    .copy("config/v2.json"),
-                    .copy("config/v3.json"),
-            ]
+            path: "Sources/TwitterText"
         ),
         .testTarget(name: "TwitterTextTests", dependencies: ["TwitterText"])
     ]
